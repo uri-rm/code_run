@@ -1,0 +1,1004 @@
+[
+ {
+  "title": "Add two numbers",
+  "description": "Given two numbers, return their sum.",
+  "examples": "Input: 2,3 Output:5",
+  "test_cases": [
+   {
+    "input": [
+     1,
+     2
+    ],
+    "output": 3
+   },
+   {
+    "input": [
+     -1,
+     5
+    ],
+    "output": 4
+   }
+  ],
+  "function": "sumNums(a, b)"
+ },
+ {
+  "title": "Subtract two numbers",
+  "description": "Given two numbers, return their difference.",
+  "examples": "Input: 5,3 Output:2",
+  "test_cases": [
+   {
+    "input": [
+     5,
+     2
+    ],
+    "output": 3
+   },
+   {
+    "input": [
+     10,
+     7
+    ],
+    "output": 3
+   }
+  ],
+  "function": "subtractNums(a, b)"
+ },
+ {
+  "title": "Multiply two numbers",
+  "description": "Given two numbers, return their product.",
+  "examples": "Input: 2,3 Output:6",
+  "test_cases": [
+   {
+    "input": [
+     2,
+     3
+    ],
+    "output": 6
+   },
+   {
+    "input": [
+     4,
+     5
+    ],
+    "output": 20
+   }
+  ],
+  "function": "multiplyNums(a, b)"
+ },
+ {
+  "title": "Divide two numbers",
+  "description": "Given two numbers, return their division (a divided by b).",
+  "examples": "Input: 6,2 Output:3",
+  "test_cases": [
+   {
+    "input": [
+     6,
+     2
+    ],
+    "output": 3
+   },
+   {
+    "input": [
+     9,
+     3
+    ],
+    "output": 3
+   }
+  ],
+  "function": "divideNums(a, b)"
+ },
+ {
+  "title": "Even or odd",
+  "description": "Determine if a number is even or odd.",
+  "examples": "Input: 4 Output:even",
+  "test_cases": [
+   {
+    "input": 2,
+    "output": "even"
+   },
+   {
+    "input": 3,
+    "output": "odd"
+   }
+  ],
+  "function": "evenOrOdd(n)"
+ },
+ {
+  "title": "Greater of two numbers",
+  "description": "Return the greater of two numbers.",
+  "examples": "Input: 3,5 Output:5",
+  "test_cases": [
+   {
+    "input": [
+     1,
+     2
+    ],
+    "output": 2
+   },
+   {
+    "input": [
+     10,
+     5
+    ],
+    "output": 10
+   }
+  ],
+  "function": "greaterNum(a, b)"
+ },
+ {
+  "title": "Lesser of two numbers",
+  "description": "Return the lesser of two numbers.",
+  "examples": "Input: 3,5 Output:3",
+  "test_cases": [
+   {
+    "input": [
+     1,
+     2
+    ],
+    "output": 1
+   },
+   {
+    "input": [
+     10,
+     5
+    ],
+    "output": 5
+   }
+  ],
+  "function": "lesserNum(a, b)"
+ },
+ {
+  "title": "Positive or negative",
+  "description": "Indicate if a number is positive, negative or zero.",
+  "examples": "Input: -1 Output:negative",
+  "test_cases": [
+   {
+    "input": 5,
+    "output": "positive"
+   },
+   {
+    "input": 0,
+    "output": "zero"
+   }
+  ],
+  "function": "positiveOrNegative(n)"
+ },
+ {
+  "title": "Reverse string",
+  "description": "Reverse a string.",
+  "examples": "Input:hello Output:olleh",
+  "test_cases": [
+   {
+    "input": "abc",
+    "output": "cba"
+   },
+   {
+    "input": "python",
+    "output": "nohtyp"
+   }
+  ],
+  "function": "reverseStr(str)"
+ },
+ {
+  "title": "String length",
+  "description": "Return the length of a string.",
+  "examples": "Input:hello Output:5",
+  "test_cases": [
+   {
+    "input": "abc",
+    "output": 3
+   },
+   {
+    "input": "",
+    "output": 0
+   }
+  ],
+  "function": "strLength(str)"
+ },
+ {
+  "title": "Count vowels",
+  "description": "Count the vowels in a string.",
+  "examples": "Input:hello Output:2",
+  "test_cases": [
+   {
+    "input": "hello",
+    "output": 2
+   },
+   {
+    "input": "xyz",
+    "output": 0
+   }
+  ],
+  "function": "countVowels(str)"
+ },
+ {
+  "title": "Count consonants",
+  "description": "Count consonants in a string.",
+  "examples": "Input:hello Output:3",
+  "test_cases": [
+   {
+    "input": "hello",
+    "output": 3
+   },
+   {
+    "input": "aeiou",
+    "output": 0
+   }
+  ],
+  "function": "countConsonants(str)"
+ },
+ {
+  "title": "Palindrome",
+  "description": "Check if a string is a palindrome.",
+  "examples": "Input:racecar Output:true",
+  "test_cases": [
+   {
+    "input": "ana",
+    "output": true
+   },
+   {
+    "input": "hello",
+    "output": false
+   }
+  ],
+  "function": "isPalindrome(str)"
+ },
+ {
+  "title": "Factorial",
+  "description": "Calculate the factorial of a number.",
+  "examples": "Input:5 Output:120",
+  "test_cases": [
+   {
+    "input": 3,
+    "output": 6
+   },
+   {
+    "input": 4,
+    "output": 24
+   }
+  ],
+  "function": "factorial(n)"
+ },
+ {
+  "title": "Sum of list",
+  "description": "Sum the elements of a list.",
+  "examples": "Input:[1,2,3] Output:6",
+  "test_cases": [
+   {
+    "input": [
+     1,
+     2
+    ],
+    "output": 3
+   },
+   {
+    "input": [
+     5,
+     5
+    ],
+    "output": 10
+   }
+  ],
+  "function": "sumList(nums)"
+ },
+ {
+  "title": "Maximum in list",
+  "description": "Return the maximum value.",
+  "examples": "Input:[1,5,3] Output:5",
+  "test_cases": [
+   {
+    "input": [
+     1,
+     2,
+     3
+    ],
+    "output": 3
+   },
+   {
+    "input": [
+     -1,
+     -5
+    ],
+    "output": -1
+   }
+  ],
+  "function": "maxInList(nums)"
+ },
+ {
+  "title": "Minimum in list",
+  "description": "Return the minimum value.",
+  "examples": "Input:[3,1,4] Output:1",
+  "test_cases": [
+   {
+    "input": [
+     5,
+     2
+    ],
+    "output": 2
+   },
+   {
+    "input": [
+     9,
+     7
+    ],
+    "output": 7
+   }
+  ],
+  "function": "minInList(nums)"
+ },
+ {
+  "title": "Average",
+  "description": "Return the average (arithmetic mean) of a list of numbers.",
+  "examples": "Input:[2,4] Output:3",
+  "test_cases": [
+   {
+    "input": [
+     2,
+     6
+    ],
+    "output": 4
+   },
+   {
+    "input": [
+     1,
+     1
+    ],
+    "output": 1
+   }
+  ],
+  "function": "average(nums)"
+ },
+ {
+  "title": "Count words",
+  "description": "Count words in a string.",
+  "examples": "Input:hello world Output:2",
+  "test_cases": [
+   {
+    "input": "hello world",
+    "output": 2
+   },
+   {
+    "input": "one two three",
+    "output": 3
+   }
+  ],
+  "function": "countWords(str)"
+ },
+ {
+  "title": "Uppercase",
+  "description": "Convert to uppercase.",
+  "examples": "Input:hello Output:HELLO",
+  "test_cases": [
+   {
+    "input": "abc",
+    "output": "ABC"
+   },
+   {
+    "input": "x",
+    "output": "X"
+   }
+  ],
+  "function": "toUpperCase(str)"
+ },
+ {
+  "title": "Lowercase",
+  "description": "Convert to lowercase.",
+  "examples": "Input:HELLO Output:hello",
+  "test_cases": [
+   {
+    "input": "ABC",
+    "output": "abc"
+   },
+   {
+    "input": "X",
+    "output": "x"
+   }
+  ],
+  "function": "toLowerCase(str)"
+ },
+ {
+  "title": "First letter",
+  "description": "Return the first letter.",
+  "examples": "Input:hello Output:h",
+  "test_cases": [
+   {
+    "input": "abc",
+    "output": "a"
+   },
+   {
+    "input": "x",
+    "output": "x"
+   }
+  ],
+  "function": "firstLetter(str)"
+ },
+ {
+  "title": "Last letter",
+  "description": "Return the last letter.",
+  "examples": "Input:hello Output:o",
+  "test_cases": [
+   {
+    "input": "abc",
+    "output": "c"
+   },
+   {
+    "input": "x",
+    "output": "x"
+   }
+  ],
+  "function": "lastLetter(str)"
+ },
+ {
+  "title": "Duplicate string",
+  "description": "Duplicate a string.",
+  "examples": "Input:hi Output:hihi",
+  "test_cases": [
+   {
+    "input": "a",
+    "output": "aa"
+   },
+   {
+    "input": "ab",
+    "output": "abab"
+   }
+  ],
+  "function": "duplicateStr(str)"
+ },
+ {
+  "title": "Multiply list",
+  "description": "Multiply list elements.",
+  "examples": "Input:[2,3] Output:6",
+  "test_cases": [
+   {
+    "input": [
+     2,
+     3
+    ],
+    "output": 6
+   },
+   {
+    "input": [
+     4,
+     5
+    ],
+    "output": 20
+   }
+  ],
+  "function": "multiplyList(nums)"
+ },
+ {
+  "title": "Count occurrences",
+  "description": "Count occurrences of a number in a list.",
+  "examples": "Input:[1,1,2],1 Output:2",
+  "test_cases": [
+   {
+    "input": [
+     [
+      1,
+      1,
+      2
+     ],
+     1
+    ],
+    "output": 2
+   },
+   {
+    "input": [
+     [
+      2,
+      3,
+      2
+     ],
+     2
+    ],
+    "output": 2
+   }
+  ],
+  "function": "countOccurrences(nums, target)"
+ },
+ {
+  "title": "Reverse list",
+  "description": "Reverse a list.",
+  "examples": "Input:[1,2] Output:[2,1]",
+  "test_cases": [
+   {
+    "input": [
+     1,
+     2,
+     3
+    ],
+    "output": [
+     3,
+     2,
+     1
+    ]
+   },
+   {
+    "input": [
+     5
+    ],
+    "output": [
+     5
+    ]
+   }
+  ],
+  "function": "reverseList(nums)"
+ },
+ {
+  "title": "Sort list",
+  "description": "Sort list ascending.",
+  "examples": "Input:[3,1] Output:[1,3]",
+  "test_cases": [
+   {
+    "input": [
+     3,
+     2,
+     1
+    ],
+    "output": [
+     1,
+     2,
+     3
+    ]
+   },
+   {
+    "input": [
+     5,
+     4
+    ],
+    "output": [
+     4,
+     5
+    ]
+   }
+  ],
+  "function": "sortList(nums)"
+ },
+ {
+  "title": "Remove duplicates",
+  "description": "Remove duplicate elements.",
+  "examples": "Input:[1,1,2] Output:[1,2]",
+  "test_cases": [
+   {
+    "input": [
+     1,
+     1,
+     2
+    ],
+    "output": [
+     1,
+     2
+    ]
+   },
+   {
+    "input": [
+     3,
+     3,
+     3
+    ],
+    "output": [
+     3
+    ]
+   }
+  ],
+  "function": "removeDuplicates(nums)"
+ },
+ {
+  "title": "Prime number",
+  "description": "Determine if a number is prime.",
+  "examples": "Input:7 Output:true",
+  "test_cases": [
+   {
+    "input": 5,
+    "output": true
+   },
+   {
+    "input": 4,
+    "output": false
+   }
+  ],
+  "function": "isPrime(n)"
+ },
+ {
+  "title": "Sum even numbers",
+  "description": "Sum even numbers in a list.",
+  "examples": "Input:[1,2,3] Output:2",
+  "test_cases": [
+   {
+    "input": [
+     2,
+     4
+    ],
+    "output": 6
+   },
+   {
+    "input": [
+     1,
+     3
+    ],
+    "output": 0
+   }
+  ],
+  "function": "sumEvens(nums)"
+ },
+ {
+  "title": "Count even numbers",
+  "description": "Count even numbers in a list.",
+  "examples": "Input:[1,2,4] Output:2",
+  "test_cases": [
+   {
+    "input": [
+     2,
+     4
+    ],
+    "output": 2
+   },
+   {
+    "input": [
+     1,
+     3
+    ],
+    "output": 0
+   }
+  ],
+  "function": "countEvens(nums)"
+ },
+ {
+  "title": "Multiplication table",
+  "description": "Return the first five multiples of a number as a list.",
+  "examples": "Input: 2 Output: [2,4,6,8,10]",
+  "test_cases": [
+   {
+    "input": 2,
+    "output": [
+     2,
+     4,
+     6,
+     8,
+     10
+    ]
+   },
+   {
+    "input": 3,
+    "output": [
+     3,
+     6,
+     9,
+     12,
+     15
+    ]
+   }
+  ],
+  "function": "multiplicationTable(n)"
+ },
+ {
+  "title": "Circle area",
+  "description": "Calculate the area of a circle with radius r, using pi = 3.14.",
+  "examples": "Input: 2 Output: 12.56",
+  "test_cases": [
+   {
+    "input": 1,
+    "output": 3.14
+   },
+   {
+    "input": 2,
+    "output": 12.56
+   }
+  ],
+  "function": "circleArea(r)"
+ },
+ {
+  "title": "Rectangle area",
+  "description": "Calculate rectangle area.",
+  "examples": "Input:2,3 Output:6",
+  "test_cases": [
+   {
+    "input": [
+     2,
+     3
+    ],
+    "output": 6
+   },
+   {
+    "input": [
+     4,
+     5
+    ],
+    "output": 20
+   }
+  ],
+  "function": "rectangleArea(w, h)"
+ },
+ {
+  "title": "Triangle area",
+  "description": "Calculate triangle area.",
+  "examples": "Input:2,3 Output:3",
+  "test_cases": [
+   {
+    "input": [
+     2,
+     3
+    ],
+    "output": 3
+   },
+   {
+    "input": [
+     4,
+     6
+    ],
+    "output": 12
+   }
+  ],
+  "function": "triangleArea(base, height)"
+ },
+ {
+  "title": "Celsius to Fahrenheit",
+  "description": "Convert degrees Celsius to Fahrenheit.",
+  "examples": "Input:0 Output:32",
+  "test_cases": [
+   {
+    "input": 0,
+    "output": 32
+   },
+   {
+    "input": 100,
+    "output": 212
+   }
+  ],
+  "function": "celsiusToFahrenheit(c)"
+ },
+ {
+  "title": "Fibonacci",
+  "description": "Return the nth Fibonacci number, where F(1) = 1 and F(2) = 1.",
+  "examples": "Input:5 Output:5",
+  "test_cases": [
+   {
+    "input": 3,
+    "output": 2
+   },
+   {
+    "input": 6,
+    "output": 8
+   }
+  ],
+  "function": "fibonacci(n)"
+ },
+ {
+  "title": "Count letters",
+  "description": "Count letters in a string.",
+  "examples": "Input:abc Output:3",
+  "test_cases": [
+   {
+    "input": "abc",
+    "output": 3
+   },
+   {
+    "input": "hello",
+    "output": 5
+   }
+  ],
+  "function": "countLetters(str)"
+ },
+ {
+  "title": "Replace spaces",
+  "description": "Replace spaces with hyphens.",
+  "examples": "Input:hello world Output:hello-world",
+  "test_cases": [
+   {
+    "input": "a b",
+    "output": "a-b"
+   },
+   {
+    "input": "x y z",
+    "output": "x-y-z"
+   }
+  ],
+  "function": "replaceSpaces(str)"
+ },
+ {
+  "title": "Remove spaces",
+  "description": "Remove all spaces.",
+  "examples": "Input:a b Output:ab",
+  "test_cases": [
+   {
+    "input": "a b",
+    "output": "ab"
+   },
+   {
+    "input": "x y z",
+    "output": "xyz"
+   }
+  ],
+  "function": "removeSpaces(str)"
+ },
+ {
+  "title": "Sum digits",
+  "description": "Sum the digits of a number.",
+  "examples": "Input:123 Output:6",
+  "test_cases": [
+   {
+    "input": 111,
+    "output": 3
+   },
+   {
+    "input": 456,
+    "output": 15
+   }
+  ],
+  "function": "sumDigits(n)"
+ },
+ {
+  "title": "Reverse number",
+  "description": "Reverse a number.",
+  "examples": "Input:123 Output:321",
+  "test_cases": [
+   {
+    "input": 12,
+    "output": 21
+   },
+   {
+    "input": 90,
+    "output": 9
+   }
+  ],
+  "function": "reverseNumber(n)"
+ },
+ {
+  "title": "Greatest of three",
+  "description": "Greatest of three numbers.",
+  "examples": "Input:1,2,3 Output:3",
+  "test_cases": [
+   {
+    "input": [
+     1,
+     2,
+     3
+    ],
+    "output": 3
+   },
+   {
+    "input": [
+     9,
+     5,
+     7
+    ],
+    "output": 9
+   }
+  ],
+  "function": "greatestOfThree(a, b, c)"
+ },
+ {
+  "title": "Least of three",
+  "description": "Least of three numbers.",
+  "examples": "Input:1,2,3 Output:1",
+  "test_cases": [
+   {
+    "input": [
+     1,
+     2,
+     3
+    ],
+    "output": 1
+   },
+   {
+    "input": [
+     9,
+     5,
+     7
+    ],
+    "output": 5
+   }
+  ],
+  "function": "leastOfThree(a, b, c)"
+ },
+ {
+  "title": "Count characters",
+  "description": "Count total characters.",
+  "examples": "Input:hello Output:5",
+  "test_cases": [
+   {
+    "input": "abc",
+    "output": 3
+   },
+   {
+    "input": "",
+    "output": 0
+   }
+  ],
+  "function": "countChars(str)"
+ },
+ {
+  "title": "Is multiple",
+  "description": "Check if a number is a multiple of another.",
+  "examples": "Input:6,3 Output:true",
+  "test_cases": [
+   {
+    "input": [
+     6,
+     3
+    ],
+    "output": true
+   },
+   {
+    "input": [
+     5,
+     2
+    ],
+    "output": false
+   }
+  ],
+  "function": "isMultiple(n, divisor)"
+ },
+ {
+  "title": "Generate range",
+  "description": "Generate a list from 1 to n.",
+  "examples": "Input:3 Output:[1,2,3]",
+  "test_cases": [
+   {
+    "input": 3,
+    "output": [
+     1,
+     2,
+     3
+    ]
+   },
+   {
+    "input": 1,
+    "output": [
+     1
+    ]
+   }
+  ],
+  "function": "generateRange(n)"
+ },
+ {
+  "title": "Count negatives",
+  "description": "Count negative numbers in a list.",
+  "examples": "Input:[-1,2,-3] Output:2",
+  "test_cases": [
+   {
+    "input": [
+     -1,
+     -2
+    ],
+    "output": 2
+   },
+   {
+    "input": [
+     1,
+     2
+    ],
+    "output": 0
+   }
+  ],
+  "function": "countNegatives(nums)"
+ },
+ {
+  "title": "Cumulative sum",
+  "description": "Return cumulative sum.",
+  "examples": "Input:[1,2,3] Output:[1,3,6]",
+  "test_cases": [
+   {
+    "input": [
+     1,
+     2
+    ],
+    "output": [
+     1,
+     3
+    ]
+   },
+   {
+    "input": [
+     3,
+     3
+    ],
+    "output": [
+     3,
+     6
+    ]
+   }
+  ],
+  "function": "cumulativeSum(nums)"
+ }
+]

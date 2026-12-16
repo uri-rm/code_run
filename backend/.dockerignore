@@ -1,0 +1,10 @@
+.env
+.git
+__pycache__
+*.pyc
+.pytest_cache
+test
+pytest.ini
+requirements-dev.txt
+scripts
+db/problems_core.json

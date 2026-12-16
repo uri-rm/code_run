@@ -1,0 +1,96 @@
+# CodeRun: base de datos + API + sandbox de ejecución + frontend.
+# Uso:  cp .env.example .env  →  completar valores  →  docker compose up --build
+name: coderun
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-coderun}
+      MYSQL_USER: ${DB_USER:-coderun}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Define DB_ROOT_PASSWORD en .env}
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    networks: [internal]          # sin puertos publicados: solo la API puede hablar con la BD
+
+  # La API necesita crear contenedores efímeros para ejecutar el código de los jugadores.
+  # En vez de montar el socket de Docker en la API, pasa por este proxy, que solo deja
+  # usar la parte "containers" de la API de Docker (nada de imágenes, redes, volúmenes, exec...).
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      POST: 1
+      VERSION: 1
+      IMAGES: 0
+      NETWORKS: 0
+      VOLUMES: 0
+      EXEC: 0
+      SERVICES: 0
+      SWARM: 0
+      INFO: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [internal]
+
+  # Solo existe para que `docker compose up` descargue la imagen del sandbox.
+  sandbox-image:
+    image: ${SANDBOX_IMAGE:-python:3.11-slim}
+    entrypoint: ["true"]
+    restart: "no"
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Define JWT_SECRET_KEY en .env}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      DB_HOST: db
+      DB_NAME: ${DB_NAME:-coderun}
+      DB_USER: ${DB_USER:-coderun}
+      DB_PASSWORD: ${DB_PASSWORD}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      ALLOWED_REDIRECT_URIS: ${ALLOWED_REDIRECT_URIS:-postmessage,http://localhost:3000}
+      DOCKER_HOST: tcp://docker-proxy:2375
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-python:3.11-slim}
+      DEBUG_MODE: ${DEBUG_MODE:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+      docker-proxy:
+        condition: service_started
+      sandbox-image:
+        condition: service_completed_successfully
+    ports:
+      - "8010:8010"
+    networks: [internal, default]
+
+  frontend:
+    build:
+      context: ./frontend/code
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8010}
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+        VITE_GOOGLE_REDIRECT_URI: ${VITE_GOOGLE_REDIRECT_URI:-postmessage}
+    restart: unless-stopped
+    depends_on: [backend]
+    ports:
+      - "3000:8080"
+
+volumes:
+  db_data:
+
+networks:
+  internal:
+    internal: true                # sin salida a internet
