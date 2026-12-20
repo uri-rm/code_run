@@ -1,230 +1,409 @@
-# CodeRun
+# YT Local — Download music to your phone, backed up to Google Drive
 
-Juego de programación competitiva: tienes **5 minutos** para resolver todos los retos de Python que puedas. El servidor ejecuta tu código en un sandbox, cuenta tus aciertos y guarda la partida en tu historial.
+A **personal-use** system: send a YouTube link from your phone to your own server; it downloads the audio, converts it to MP3 with its cover art, delivers it through a queue, and independently backs it up to your Google Drive. If you reinstall the app, you can **restore** all your music from Drive: the backend acts only as a bridge (streaming), without storing anything on disk.
 
-- **Backend:** FastAPI + SQLModel + MySQL, login con Google, partidas por WebSocket.
-- **Frontend:** React 19 + Vite + Tailwind + Monaco Editor, con estética cyberpunk (efecto Matrix de fondo, animaciones con `motion` y componentes de `cybercore-css`), interfaz en **español e inglés** (estado global con `zustand`).
-- **Sandbox:** cada envío corre en un contenedor Docker efímero, sin red y con límites de CPU, RAM, procesos y tiempo.
-- **Retos:** 179 (funciones simples de matemáticas, strings, listas, matrices y lógica), cargados automáticamente.
+> Only use this with content you have the right to download. Downloading YouTube videos may violate its Terms of Service, depending on the circumstances. This is not intended to provide a service to third parties.
+
+## Table of Contents
+
+1. [Overview](#1-overview)
+2. [Architecture](#2-architecture)
+3. [Detailed workflows](#3-detailed-workflows)
+4. [Technology stack](#4-technology-stack)
+5. [Repository structure](#5-repository-structure)
+6. [Data model](#6-data-model)
+7. [API](#7-api)
+8. [Configuration (environment variables)](#8-configuration-environment-variables)
+9. [Google Drive: obtaining credentials](#9-google-drive-obtaining-credentials)
+10. [Deployment with Docker](#10-deployment-with-docker)
+11. [Manual deployment (without Docker)](#11-manual-deployment-without-docker)
+12. [Cloud deployment (Render and similar platforms)](#12-cloud-deployment-render-and-similar-platforms)
+13. [Mobile app](#13-mobile-app)
+14. [Tests](#14-tests)
+15. [Operations and maintenance](#15-operations-and-maintenance)
+16. [Troubleshooting](#16-troubleshooting)
+17. [Security](#17-security)
+18. [Limitations and next steps](#18-limitations-and-next-steps)
 
 ---
 
-## Inicio rápido con Docker (recomendado)
+## 1. Overview
 
-Requisitos: Docker con Compose v2.
-
-```bash
-cp .env.example .env
-# edita .env: JWT_SECRET_KEY, DB_PASSWORD, DB_ROOT_PASSWORD, GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET
-docker compose up --build
-```
-
-| Servicio | URL |
+| I want to… | How it works |
 |---|---|
-| Frontend | http://localhost:3000 |
-| API | http://localhost:8010 (`/docs` solo si `APP_ENV=development`) |
+| Send a link from my phone | `POST /api/v1/downloads` from the app |
+| Have the server download and convert it | yt-dlp (in chunks) + ffmpeg → MP3 with embedded thumbnail |
+| Receive the file even when my phone is offline | **Queue 1** in Redis: pending delivery per device (a *pull* model) |
+| Keep a cloud backup | **Queue 2** in Redis + `backup-worker` → Google Drive |
+| Avoid accumulating files on my PC | Local files are temporary and deleted automatically |
+| Recover my music after reinstalling | “Restore from Drive”: Drive → backend (streaming) → app, 5 at a time |
+| Organize songs | Groups (e.g. *J-Pop*) stored on the phone |
 
-Genera los secretos con:
+## 2. Architecture
 
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+┌─────────────────────────────┐                    ┌──────────────────────────────────────────────────────┐
+│  PHONE (Expo / RN)          │                    │  SERVER (Docker Compose or manual processes)        │
+│                             │                    │                                                      │
+│  Add · Library ·            │── HTTP + API key ─▶│  api (FastAPI)                                       │
+│  Groups · Settings          │                    │   ├─ download: yt-dlp in chunks ─▶ ffmpeg ─▶ MP3     │
+│                             │◀── files ─────────│   ├─ QUEUE 1 (Redis): pending delivery to phone      │
+│  Local state (AsyncStorage) │                    │   ├─ QUEUE 2 (Redis): backup to Drive                 │
+│  Audio + cover art on disk  │                    │   └─ restore: Drive streaming → phone                │
+└─────────────────────────────┘                    │                                                      │
+                                                   │  backup-worker ── consumes QUEUE 2 ──▶ Google Drive  │
+                                                   │  MongoDB  (minimal metadata)                         │
+                                                   │  Redis    (queues, AOF enabled)                      │
+                                                   └──────────────────────────────────────────────────────┘
 ```
 
-La primera vez, Compose descarga `python:3.11-slim` (imagen del sandbox), crea las tablas y carga los retos. Los datos de MySQL viven en el volumen `db_data` (`docker compose down -v` lo borra).
+Services in `docker-compose.yml`:
 
-> Las variables `VITE_*` se incrustan en el frontend **al construirlo**. Si cambias `VITE_API_URL` o `GOOGLE_CLIENT_ID`, vuelve a ejecutar `docker compose up --build`.
+| Service | Image / source | Purpose |
+|---|---|---|
+| `api` | Project Dockerfile | REST API, downloads, delivery, restore |
+| `backup-worker` | Same image | Uploads files to Drive by consuming queue 2 |
+| `mongo` | `mongo:7` | Download records (metadata) |
+| `redis` | `redis:7-alpine` | Reliable queues (with AOF persistence) |
 
-### Configurar Google OAuth
+Design principles:
 
-En [Google Cloud Console → Credenciales](https://console.cloud.google.com/apis/credentials) crea un *ID de cliente de OAuth* tipo **Aplicación web** y agrega `http://localhost:3000` en **Orígenes autorizados de JavaScript** (y tu dominio si lo despliegas). El login usa el flujo *popup*, por eso el `redirect_uri` es `postmessage`.
+- **Reliable Redis queues** (`app/queues/base.py`): an item moves atomically (`LMOVE`) from `pending` to `processing` and is removed only after `ack`. There are also `delayed` (retries with a delay) and `dead` (retry limit reached) queues. If a consumer crashes, its reserved item is returned to the queue.
+- **Pull model:** the server cannot push to the phone, so the app polls (“I’m ready”) and acknowledges each received item.
+- **Decoupling:** delivery to the phone and backup to Drive are independent; a Drive failure never blocks local delivery.
+- **Layers:** routers → services → repository/queues/external clients; integrations (yt-dlp, ffmpeg, Drive, Mongo) are behind interfaces so they can be tested with fakes.
 
----
+## 3. Detailed workflows
 
-## Desarrollo local (sin Docker para la app)
+### 3.1 Download and delivery to the phone (queue 1)
 
-Necesitas MySQL 8 y Docker (para el sandbox) corriendo en tu máquina.
+1. The app sends `{url, device_id}` → the backend creates the record (`PENDING`) and responds with `202`.
+2. In the background: yt-dlp downloads the audio in chunks (HTTP chunks + concurrent fragments) and the thumbnail; ffmpeg converts it to **MP3** (configurable bitrate) and embeds the cover art.
+3. When it reaches `READY`, the file is enqueued in the device’s **delivery queue** (`ytdl:delivery:{device_id}:*`) and, if Drive is enabled, in the **backup queue**. These enqueue operations are independent.
+4. When the phone connects, it calls `POST /devices/{id}/ready`: the backend reserves pending items and returns their details. The app downloads each file (`GET /downloads/{id}/file`) and acknowledges it with `POST /downloads/{id}/ack`.
+5. If the `ack` does not arrive, the next `ready` call offers the item again. After `ack`, its status becomes `DELIVERED` and it is not sent again.
 
-**Backend**
+### 3.2 Google Drive backup (queue 2)
 
-```bash
-cd backend
-python -m venv .venv && source .venv/bin/activate      # en Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
-cp .env.example .env                                   # completa los valores
-docker pull python:3.11-slim                           # imagen del sandbox
-uvicorn main:app --reload --port 8010
+1. `backup-worker` takes items from `ytdl:backup:*` and uploads the file to the `GOOGLE_DRIVE_FOLDER_ID` folder (resumable chunked upload) with the name `{title} [{id8}].mp3`.
+2. It saves `drive_file_id` in Mongo and marks the item as `UPLOADED`.
+3. On failure, it retries with exponential backoff (`BACKUP_RETRY_BASE_SECONDS × 2^attempt`) up to `BACKUP_MAX_ATTEMPTS`; after that, it moves to `dead` and is marked `FAILED` (it can be retried with `POST /downloads/{id}/backup/retry`).
+
+### 3.3 Local file cleanup
+
+The `STORAGE_DIR` and `TMP_DIR` directories are used only for temporary storage. The `storage_cleaner` service deletes the local file when delivery is confirmed **and** the backup has been uploaded (or is disabled). If the backup is pending or failed, the file is kept because it would be the only copy.
+
+### 3.4 Restore from Drive (the backend as a bridge)
+
+1. The app calls `POST /devices/{id}/restore` with the IDs it already has.
+2. The backend lists the Drive folder (metadata only), creates any missing records in Mongo, and builds a **restore queue** for the device.
+3. Each `ready` call offers items up to a maximum of **5 unacknowledged items** (`RESTORE_BATCH_SIZE`): a sliding window.
+4. When the app requests `GET /downloads/{id}/file`, the backend reads the file from Drive **as a stream** (supports `Range`) and forwards it to the phone. **Nothing is written to disk.**
+5. The app acknowledges it with `ack` (freeing a slot) or reports a failure with `nack` (retry after a delay, up to `RESTORE_MAX_ATTEMPTS`).
+6. Groups are not restored: they exist only on the phone, so restored items arrive as “No group.”
+
+## 4. Technology stack
+
+| Layer | Technology | Purpose |
+|---|---|---|
+| API | Python 3.12, FastAPI, Uvicorn, Pydantic v2 | REST, validation, HTTP errors |
+| Database | MongoDB 7 + Beanie (ODM) + Motor | Download metadata |
+| Queues | Redis 7 (AOF) + redis-py asyncio | Reliable delivery, backup, and restore queues |
+| Downloading | yt-dlp | Chunked downloads |
+| Conversion | ffmpeg | Audio → MP3 + ID3 cover art |
+| Cloud | Google Drive API v3, google-auth, httpx | Uploads (official client) and streaming (httpx) |
+| Containers | Docker, Docker Compose | Local orchestration |
+| Testing | pytest, pytest-asyncio, fakeredis, httpx | Tests without real services |
+| Mobile app | React Native + Expo SDK 54, TypeScript | Client |
+| Navigation / state | React Navigation, Context + AsyncStorage | Screens and local persistence |
+| Audio / files | expo-audio, expo-file-system | Playback and local storage |
+| Builds | EAS Build | Android APKs |
+
+## 5. Repository structure
+
+```
+ytbackend/
+  app/
+    main.py, container.py, db.py
+    core/           config.py · errors.py
+    domain/         models.py                  # Download entity and statuses
+    repositories/   documents.py · downloads.py
+    services/       downloader.py (yt-dlp) · processor.py (ffmpeg)
+                    download_service.py · delivery_service.py (queue 1)
+                    backup_service.py (queue 2) · restore_service.py
+                    storage_cleaner.py
+    queues/         base.py · delivery.py · backup.py
+    backup/         drive.py                   # Drive upload, listing, and streaming
+    workers/        backup_worker.py
+    api/routers/    downloads.py · devices.py · health.py
+    schemas/ · utils/
+  scripts/get_refresh_token.py
+  tests/
+  Dockerfile · docker-compose.yml · requirements*.txt · .env.example
+
+ytapp/
+  App.tsx · app.json · eas.json
+  src/
+    api/client.ts          # REST client
+    state/store.tsx        # Persistent global state
+    services/              # sync.tsx · player.tsx · files.ts
+    components/            # ui · SongRow · Pickers · MiniPlayer
+    screens/               # Library · Add · Groups · GroupDetail · Settings
+    navigation/
 ```
 
-**Frontend**
+## 6. Data model
+
+**MongoDB** (the `downloads` collection): metadata only. Fields include `id`, `title`, `device_id`, `status`, `delivery_status`, `backup_status`, `drive_file_id`, dates, and a short error message. Files are **not** stored in Mongo.
+
+Statuses:
+
+| Field | Values |
+|---|---|
+| `status` | `PENDING → DOWNLOADING → PROCESSING → READY` or `FAILED` |
+| `delivery_status` | `NOT_READY → PENDING → DELIVERED` |
+| `backup_status` | `DISABLED`, `QUEUED → UPLOADING → UPLOADED`, or `FAILED` |
+
+**Redis** (`ytdl:` prefix): each queue uses the keys `…:pending`, `…:processing`, `…:delayed`, and `…:dead`.
+
+| Queue | Scope |
+|---|---|
+| `ytdl:delivery:{device_id}` | Delivery, one per device |
+| `ytdl:backup` | Drive backup, global |
+| `ytdl:restore:{device_id}` | Restore, one per device (plus its status hash) |
+
+## 7. API
+
+All `/api/v1/*` routes require `X-API-Key` if you have defined `API_KEY`. Interactive documentation is available at `/docs`.
+
+| Method and route | Description |
+|---|---|
+| `POST /api/v1/downloads` | Submit `{url, device_id}` (202) |
+| `GET /api/v1/downloads` · `GET /api/v1/downloads/{id}` | List / retrieve |
+| `GET /api/v1/downloads/{id}/file` | File (local or streamed from Drive, with `Range`) |
+| `GET /api/v1/downloads/{id}/thumbnail` | Thumbnail |
+| `POST /api/v1/devices/{device_id}/ready` | Reconnection signal: returns pending items |
+| `POST /api/v1/downloads/{id}/ack` | Acknowledge receipt |
+| `POST /api/v1/downloads/{id}/nack` | Report a failed download of a restored item |
+| `POST /api/v1/downloads/{id}/backup/retry` | Retry the Drive backup |
+| `POST /api/v1/devices/{device_id}/restore` | Start a restore (`have_ids` is optional) |
+| `GET /api/v1/devices/{device_id}/restore` | Restore progress |
+| `DELETE /api/v1/devices/{device_id}/restore` | Cancel a restore |
+| `GET /health` | Service health |
+
+Example:
 
 ```bash
-cd frontend/code
-cp .env.example .env                                   # completa VITE_GOOGLE_CLIENT_ID
+curl -X POST http://localhost:8000/api/v1/downloads \
+  -H "X-API-Key: YOUR_API_KEY" -H "Content-Type: application/json" \
+  -d '{"url":"https://youtu.be/XXXXXXXXXXX","device_id":"my-phone"}'
+```
+
+## 8. Configuration (environment variables)
+
+Copy `.env.example` to `.env`. **Do not commit it to any repository.**
+
+| Variable | Description | Default |
+|---|---|---|
+| `API_KEY` | Key required by the API (`X-API-Key`). If empty, there is no authentication | empty |
+| `MONGO_URI` / `MONGO_DB` | MongoDB connection | `mongodb://mongo:27017` / `ytdl` |
+| `REDIS_URL` | Redis connection | `redis://redis:6379/0` |
+| `STORAGE_DIR` / `TMP_DIR` | Temporary directories | `/data/storage` / `/data/tmp` |
+| `MAX_CONCURRENT_DOWNLOADS` | Simultaneous downloads | `2` |
+| `YTDLP_FORMAT` | yt-dlp format selector | `ba[ext=m4a]/ba/b` |
+| `AUDIO_BITRATE_KBPS` | MP3 quality | `192` |
+| `YTDLP_HTTP_CHUNK_SIZE` | Size of each chunk (bytes) | 10 MiB |
+| `YTDLP_CONCURRENT_FRAGMENTS` | Concurrent fragments | `4` |
+| `DELIVERY_BATCH_SIZE` | Maximum pending items per `ready` call | `20` |
+| `ENABLE_DRIVE_BACKUP` | Enables backup and restore | `false` |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REFRESH_TOKEN` | OAuth2 credentials | — |
+| `GOOGLE_DRIVE_FOLDER_ID` | Destination folder in Drive | — |
+| `BACKUP_MAX_ATTEMPTS` / `BACKUP_RETRY_BASE_SECONDS` | Backup retries | `5` / `30` |
+| `RESTORE_BATCH_SIZE` | Unacknowledged files at a time | `5` |
+| `RESTORE_MAX_ATTEMPTS` | Retries per restored file | `3` |
+| `MAX_DRIVE_STREAMS` | Simultaneous streams from Drive | `3` |
+| `DRIVE_STREAM_CHUNK_KB` | Streaming chunk size | `1024` |
+
+## 9. Google Drive: obtaining credentials
+
+The server uses an OAuth2 **refresh token** (offline access). Generate it once on your PC; after that, the server refreshes access on its own, without a browser or redirect URL.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the **Google Drive API**.
+2. In **Google Auth Platform**:
+   - *Branding*: set the app name, support email, and contact email.
+   - *Audience*: choose **External** and add your Gmail address as a test user.
+   - *Data access*: add the `https://www.googleapis.com/auth/drive` scope.
+3. Under *Clients*, create a **Desktop app** client and download the JSON file (`client_secret.json`).
+4. Under *Audience*, click **Publish app** (switch to production) **before** generating the token. In *Testing* mode, the refresh token expires after 7 days.
+5. On your PC, with a browser:
+   ```bash
+   pip install google-auth-oauthlib
+   python scripts/get_refresh_token.py client_secret.json
+   ```
+   Authorize the app (you may see an unverified app warning: *Advanced → Go to app*). The script prints `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REFRESH_TOKEN`.
+6. Create a folder in Drive and copy its ID (the part after `/folders/` in the URL).
+7. Fill in `.env` and set `ENABLE_DRIVE_BACKUP=true`.
+
+The full `drive` scope is used: with `drive.file`, Google may reject uploads to a folder the app did not create (404).
+
+## 10. Deployment with Docker
+
+Requirements: Docker Desktop (or Docker Engine + Compose v2).
+
+```bash
+cd ytbackend
+cp .env.example .env          # Windows: copy .env.example .env
+# edit .env (at least API_KEY; and Drive credentials if you use them)
+docker compose up -d --build
+```
+
+Check:
+
+```bash
+docker compose ps
+docker compose logs --tail=50 api backup-worker
+curl http://localhost:8000/health        # {"status":"ok"}
+```
+
+For your phone to reach the server, use your PC’s **local IP address** (`ipconfig` on Windows; e.g. `http://192.168.1.50:8000`), with both devices on the same Wi-Fi network, and allow port 8000 through the firewall.
+
+To update after changing code: `docker compose up -d --build` (recreates `api` and `backup-worker`; Mongo, Redis, and their data are left untouched).
+If you only change `.env`: `docker compose up -d --force-recreate`.
+
+Data is stored in **named volumes** (`mongo_data`, `redis_data`, `media`). They are removed by `docker compose down -v`, `docker volume rm/prune`, `docker system prune --volumes`, or when resetting Docker Desktop.
+
+## 11. Manual deployment (without Docker)
+
+Requirements: Python 3.12, ffmpeg on `PATH`, and accessible MongoDB 7 and Redis 7 (installed or managed).
+
+```bash
+cd ytbackend
+python -m venv .venv
+source .venv/bin/activate              # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+export MONGO_URI="mongodb://localhost:27017" REDIS_URL="redis://localhost:6379/0"
+export STORAGE_DIR=./data/storage TMP_DIR=./data/tmp
+# Windows (PowerShell): $env:MONGO_URI="..."; you can also put everything in a .env file
+```
+
+Run two processes (in separate terminals or as separate services):
+
+```bash
+# 1) API
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+# 2) Backup worker (only if ENABLE_DRIVE_BACKUP=true)
+python -m app.workers.backup_worker
+```
+
+Notes:
+- Enable Redis persistence (`appendonly yes`) to avoid losing queues on restart.
+- To run this as a service on Linux, create two systemd units (one per process) with `Restart=always`.
+- The API and worker must share the same `STORAGE_DIR` (the worker reads the file prepared by the API).
+
+## 12. Cloud deployment (Render and similar platforms)
+
+**Google Auth is not an obstacle:** the refresh token is generated on your PC and stored as an environment variable, so the server does not need a redirect URL or browser. Just define `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, and `GOOGLE_DRIVE_FOLDER_ID` as secret environment variables for the service, with the Google app already published to production. Never commit `client_secret*.json` or `.env` to the repository.
+
+The platform itself is the main deployment constraint (based on Render documentation at the time of writing; verify these details before choosing a plan):
+
+| Topic | Implications |
+|---|---|
+| Ephemeral disk | Local files are lost when the service restarts, redeploys, or “sleeps.” An incomplete download is lost. Persistent disks are available only on paid plans. |
+| Inactivity suspension | A free web service sleeps after 15 minutes without traffic and takes about a minute to wake up. |
+| Worker | There is no free plan for *background workers*. Alternatives: a paid worker or running the consumer inside the API process. |
+| Redis | The free Key Value plan is in-memory only: queues are **lost** on restart. Use a paid plan for reliable queues. |
+| MongoDB | Render does not offer managed MongoDB; use MongoDB Atlas (a free tier is available) and provide its URI in `MONGO_URI`. |
+
+Other considerations:
+- **YouTube and data center IPs:** cloud providers often use IPs that YouTube is more likely to restrict or block than a home connection, so downloads may fail. This has not been verified for your specific case; test it before relying on it.
+- **HTTPS:** in the cloud, the URL will be public and use HTTPS. Always define `API_KEY` and use `https://` in the app’s Settings.
+- **Region and bandwidth:** restore streaming and deliveries consume the plan’s outbound bandwidth.
+
+A typical Render setup: a *web service* (Docker, using the `Dockerfile`) for the API, a *background worker* (same Dockerfile, command `python -m app.workers.backup_worker`), a paid Key Value plan for Redis, and Atlas for Mongo. If your goal is inexpensive personal use, **keeping it on your PC (or on a small home server) is still the simplest and most reliable option**.
+
+## 13. Mobile app
+
+Requirements: Node.js LTS and Expo Go on your phone (or an APK).
+
+```bash
+cd ytapp
 npm install
-npm run dev                                            # http://localhost:3000
+npx expo install --fix       # align versions with your SDK
+npx expo start               # scan the QR code with Expo Go
 ```
 
-**Tests del backend** (no necesitan MySQL ni Docker: usan SQLite en memoria y un ejecutor local)
+In **Settings**, configure:
+1. **Server URL**: `http://YOUR-PC-IP:8000` (in the cloud, `https://your-domain`).
+2. **API key**: the same value as the backend’s `API_KEY`.
+3. **Device ID**: keep it fixed. If you change it (or reinstall the app), the app will identify itself as a different device and will not see the previous device’s queue.
+4. **Test connection** and **Save**.
+
+Usage: *Add* (paste a link, choose/create a group, submit) → sync happens automatically (when opening, returning to the foreground, refreshing, or when a submitted item is ready) → *Library* (search, filter, play; long-press to select and group) → *Groups* → *Settings* → **Restore from Drive**.
+
+Build the APK:
 
 ```bash
-cd backend
+npm install -g eas-cli
+eas login
+eas build --platform android --profile preview
+```
+
+When finished, EAS provides a link/QR code to download the `.apk`. Let EAS manage the keystore: updates must be signed with the same key.
+
+## 14. Tests
+
+```bash
+cd ytbackend
+pip install -r requirements-dev.txt
 pytest
 ```
 
----
+Tests use `fakeredis`, an in-memory repository, and fakes for yt-dlp, ffmpeg, and Drive: they do not need Mongo, Redis, ffmpeg, or real credentials. They cover queues, delivery, backup and retries, restore, disk cleanup, and compatibility with older Mongo documents. In the app, run `npx tsc --noEmit`.
 
-## Variables de entorno
+## 15. Operations and maintenance
 
-Backend (`backend/.env`, o el `.env` de la raíz con Compose):
+| Task | Command |
+|---|---|
+| Check status | `docker compose ps` |
+| Live logs | `docker compose logs -f api backup-worker` |
+| Restart a service | `docker compose restart api` |
+| View Redis queues | `docker compose exec redis redis-cli --scan --pattern "ytdl:*"` |
+| Cancel a stuck restore | `DELETE /api/v1/devices/{id}/restore` |
+| Check for remaining files | `docker compose exec api sh -c "find /data -type f"` |
+| Update yt-dlp | `docker compose build --no-cache && docker compose up -d` |
 
-| Variable | Descripción | Por defecto |
-|---|---|---|
-| `JWT_SECRET_KEY` | Firma de los JWT (≥ 32 caracteres). **Obligatoria** | – |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Credenciales OAuth | – |
-| `DB_HOST` `DB_PORT` `DB_NAME` `DB_USER` `DB_PASSWORD` | Conexión a MySQL (o `DATABASE_URL` completa) | `127.0.0.1:3306/coderun` |
-| `CORS_ORIGINS` | Orígenes permitidos (separados por coma) | `http://localhost:3000,http://localhost:5173` |
-| `ALLOWED_REDIRECT_URIS` | `redirect_uri` aceptados en el login | `postmessage,http://localhost:3000,...` |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | Duración del token | `1440` (24 h) |
-| `MATCH_DURATION_SECONDS` | Duración de una partida | `300` |
-| `MAX_CODE_LENGTH` | Máximo de caracteres por envío | `5000` |
-| `SANDBOX_IMAGE` `SANDBOX_TIMEOUT_SECONDS` `SANDBOX_MEMORY` `SANDBOX_CPUS` `SANDBOX_PIDS_LIMIT` `MAX_CONCURRENT_RUNS` | Límites del sandbox | `python:3.11-slim`, 10 s, 128m, 0.5, 64, 4 |
-| `DEBUG_MODE` | Modo debug (ver abajo). **Nunca en producción** | `false` |
-| `DEBUG_MATCH_DURATION_SECONDS` | Duración de la partida en modo debug | `30` |
-| `APP_ENV` | `production` oculta `/docs` | `development` |
-| `SEED_PROBLEMS` | Cargar retos al arrancar | `true` |
+Avoid `FLUSHALL` in Redis: it would also delete pending deliveries.
 
-Frontend (`frontend/code/.env`): `VITE_API_URL`, `VITE_GOOGLE_CLIENT_ID`, `VITE_GOOGLE_REDIRECT_URI`.
+## 16. Troubleshooting
 
----
+| Symptom | Cause and solution |
+|---|---|
+| `api` and `backup-worker` restart with `TypeError: 'function' object is not subscriptable` | `from __future__ import annotations` is missing from `app/repositories/downloads.py` (the `list` method shadows Python’s `list`). |
+| Restore: `GET /file` returns 500 with `TypeError: 'NoneType' object is not callable` in `drive.py` | `creds.refresh(None)`: it should be `creds.refresh(Request())` with `from google.auth.transport.requests import Request`. |
+| “The item is not reserved in a restore” | This is the `nack` error and often hides an earlier error (check the `api` log). It can also happen if the record has a different `device_id` from the one doing the restore. |
+| Google: *Error 403 access_denied* | The app is in *Testing* and your email is not a test user, or the app has not been published. |
+| Drive stops working after a week (`invalid_grant`) | The token was generated while the app was in *Testing*: publish the app and generate a new token. |
+| Drive: 404 on upload | `GOOGLE_DRIVE_FOLDER_ID` is incorrect or the folder belongs to another account. |
+| The app cannot connect | Same network, correct IP (not `localhost`), port 8000 open, and matching API keys on both sides. |
+| YouTube downloads fail | Update yt-dlp; in the cloud, the IP may be blocked. |
+| `npm install` fails with `ECONNRESET` or `EPERM` | Unstable network or locked folder (OneDrive/antivirus): delete `node_modules` and `package-lock.json`, then retry, preferably outside `Documents`. |
+| `Cannot find module 'babel-preset-expo'` | Delete `babel.config.js` or run `npx expo install babel-preset-expo`. |
+| `Unable to resolve "expo/internal/bundle-origin"` | Run `npx expo install expo@^54`, `npx expo install --fix`, then `npx expo start -c`. |
 
-## Cómo funciona una partida
+## 17. Security
 
-1. El frontend pide retos por REST (`GET /game/problems`). **No incluyen los test cases.**
-2. Abre el WebSocket `/game/match` y manda como primer mensaje `{"type":"auth","token":"…"}`. El token **no** va en la URL.
-3. El servidor responde `ready` y arranca **su** reloj de 5 minutos.
-4. Cada envío es `{problem_id, code}`. El servidor busca los test cases en la BD, ejecuta el código en el sandbox y responde `success` o `error`.
-5. Al terminar el tiempo, el servidor guarda la partida con **su** conteo y manda `time_up`. Si sales antes, no se guarda.
+- Always define `API_KEY`; do not expose the backend to the Internet without HTTPS and a reverse proxy.
+- `.env`, `client_secret*.json`, and the refresh token are equivalent to a password for your Drive. Add `.env` and `client_secret*.json` to `.gitignore` and check before every `git push`. If you ever share them by mistake, create a new client secret in Google Cloud and generate another refresh token.
+- Logs must not contain tokens; review anything you paste when asking for help.
+- The `drive` scope grants access to your entire Drive. To limit access, use a Google account dedicated to this backup.
 
-Por eso `POST /matches/` ya no existe: el cliente no puede enviar un puntaje inventado.
+## 18. Limitations and next steps
 
----
-
-## Retos de programación
-
-Están en `backend/db/problems.json` y se sincronizan con la BD al arrancar (se insertan los nuevos y se actualizan los modificados, identificándolos por título).
-
-Convención de los test cases: si la función tiene **un** parámetro, `input` es ese argumento (aunque sea una lista); si tiene **varios**, `input` es la lista de argumentos.
-
-Para añadir más retos, edita los archivos de `backend/scripts/` y regenera:
-
-```bash
-cd backend
-python scripts/generate_problems.py     # reescribe db/problems.json y db/inserts.sql
-```
-
-Cada reto nuevo se define con una **solución de referencia** en Python; los `output` de los tests se calculan ejecutándola, así que no hay respuestas esperadas escritas a mano. `db/inserts.sql` es opcional (equivalente al seed, idempotente).
-
----
-
-## Idioma (ES / EN)
-
-El selector **ES | EN** está en la cabecera (también en el login). El idioma elegido se guarda en `localStorage` y, la primera vez, se toma del navegador.
-
-- **Estado global:** `frontend/code/src/store/languageStore.js` (zustand + `persist`).
-- **Textos:** `frontend/code/src/data_text/` → `en.js`, `es.js` e `index.js`. Cada archivo exporta un objeto con todos los textos; los que dependen de datos (plurales, mensajes con números) son funciones, y las listas (p. ej. los mensajes de la pantalla de carga) son arrays.
-- **En un componente:**
-
-```jsx
-import { useT } from "../utils/hooks/useT";
-const { t } = useT();
-<p>{t.home.tagline}</p>
-```
-
-- **Añadir un idioma:** copia `en.js` (p. ej. a `fr.js`), tradúcelo y regístralo en `data_text/index.js` (`TEXTS` y `LANGUAGES`). Las claves deben ser las mismas en todos los archivos.
-- **Mensajes del servidor** (respuesta incorrecta, error de ejecución, etc.): el backend envía un `code` y `params` junto al texto en inglés, y el cliente arma el mensaje con `t.game.server[code]`, así se traducen y cambian al instante si cambias de idioma en plena partida.
-- **Los enunciados de los retos** (título, descripción y ejemplos) vienen de la base de datos y siguen en inglés.
-
----
-
-## Estilo cyberpunk
-
-- **Efecto Matrix:** `components/MatrixRain.jsx`, un `<canvas>` fijo detrás de todas las pantallas. Se pausa cuando la pestaña no está visible y respeta `prefers-reduced-motion`.
-- **Animaciones:** `motion` (antes Framer Motion): transiciones entre páginas, aparición escalonada, modales, menú lateral, botones, contador que pulsa en los últimos 10 s.
-- **Tailwind:** paleta `cp-*` (amarillo, cian, magenta, verde) y fuentes Orbitron / Share Tech Mono (autoalojadas con `@fontsource`) definidas en `tailwind.config.js`; clases propias `.cp-panel`, `.cp-tag`, etc. en `src/index.css`.
-- **Librería:** [`cybercore-css`](https://www.npmjs.com/package/cybercore-css) (botones `cyber-btn`, efecto `cyber-glitch`, `cyber-scanlines`). Se importa desde `index.css`; su CSS usa `@layer`, así que Tailwind siempre tiene prioridad si hay conflicto.
-
----
-
-## Modo debug
-
-Para probar sin esperar 5 minutos, activa en el `.env`:
-
-```
-DEBUG_MODE=true
-```
-
-y reinicia la API (`docker compose up -d` o `uvicorn`). En modo debug:
-
-- la partida dura **30 segundos** (`DEBUG_MATCH_DURATION_SECONDS`);
-- aparece un botón **SALTAR / SKIP** para pasar al siguiente reto sin resolverlo (no suma puntos);
-- se muestra la etiqueta **DEBUG MODE** en la partida.
-
-La variable la lee **solo el backend**: el servidor decide la duración y es quien acepta o rechaza el salto, y le informa al cliente en el mensaje `ready`. Con `DEBUG_MODE=false`, un cliente que mande `skip` recibe un error. Si la API arranca con `DEBUG_MODE=true` y `APP_ENV=production`, escribe una advertencia en el log.
-
----
-
-## Seguridad
-
-- **Secretos fuera del código:** todo sale de variables de entorno; `.env` está en `.gitignore`.
-- **Sandbox:** contenedor efímero con `network none`, FS de solo lectura, usuario `nobody`, `cap_drop ALL`, `no-new-privileges`, límites de RAM (sin swap), CPU y PIDs, timeout y máximo de ejecuciones simultáneas. El código entra por variables de entorno (sin montar carpetas del host) y el contenedor nunca recibe las respuestas esperadas: la comparación se hace fuera.
-- **Docker socket:** en Compose, la API no monta el socket; usa `docker-socket-proxy`, que solo permite la parte `containers` de la API.
-- **Puntajes server-side:** test cases, conteo de aciertos y guardado de partidas viven en el servidor.
-- **Auth:** JWT de 24 h con `jti`, logout que revoca el token, token del WebSocket enviado en un mensaje (no en la URL), solo usuarios con email verificado en Google, `redirect_uri` con lista blanca.
-- **Abuso:** una partida por usuario a la vez, 1 s mínimo entre envíos, límite de tamaño de código y de mensajes WebSocket.
-- **CORS:** solo los orígenes configurados, sin credenciales; `/docs` oculto en producción; nginx del frontend sin root y con cabeceras de seguridad.
-
-Limitaciones conocidas:
-
-- El JWT se guarda en `localStorage` (vulnerable a XSS si algún día se añade HTML sin sanear). Una alternativa más robusta son cookies `HttpOnly`.
-- La lista de tokens revocados está en memoria: se pierde al reiniciar la API (los tokens expiran solos a las 24 h).
-- `docker-socket-proxy` reduce, pero no elimina, el riesgo de dar acceso a Docker a la API. Para un despliegue público, ejecuta el sandbox en un host aparte o con un runtime aislado (gVisor, Firecracker).
-- Monaco Editor se descarga del CDN de jsDelivr; si quieres una CSP estricta o uso sin internet, empaquétalo localmente.
-
----
-
-## Estructura
-
-```
-coderun/
-├── docker-compose.yml
-├── .env.example
-├── backend/
-│   ├── main.py  config.py
-│   ├── routers/    auth, game (REST + WebSocket), matches, user
-│   ├── security/   JWT + Google OAuth
-│   ├── utils/      code_runner (sandbox), parse
-│   ├── models/     tablas y schemas
-│   ├── db/         conexión, seed, problems.json
-│   ├── scripts/    generador de retos
-│   └── test/
-└── frontend/code/  (Vite + React)
-    ├── src/views  src/components  src/api  src/utils
-    ├── src/data_text   textos por idioma (en.js, es.js)
-    ├── src/store       estado global (zustand)
-    └── Dockerfile  nginx.conf
-```
-
----
-
-## Si vienes de la versión anterior
-
-1. **Rota los secretos.** El `GOOGLE_CLIENT_SECRET` y la clave del JWT estaban escritos en el código: considera ambos comprometidos. Crea un nuevo secret en Google Cloud y genera una `JWT_SECRET_KEY` nueva.
-2. **Base de datos existente:** al arrancar, la API convierte `description`, `examples` y `test_cases` de `problem` a `TEXT` y sincroniza los retos (inserta los nuevos y actualiza los corregidos), sin tocar tus partidas ni usuarios.
-3. **Frontend:** ahora se arranca con `npm run dev` (Vite); el puerto sigue siendo 3000. Se eliminó `package-lock.json` (era de Create React App): `npm install` generará uno nuevo. Hay dependencias nuevas (`zustand`, `motion`, `cybercore-css`, `@fontsource/*`), así que vuelve a ejecutar `npm install` o `docker compose up --build`.
-
-## Problemas frecuentes
-
-- **`JWT_SECRET_KEY no está definida`** → completa `.env`.
-- **"The code runner is unavailable"** → la API no llega a Docker o falta la imagen: `docker pull python:3.11-slim`; con Compose revisa `docker compose logs docker-proxy backend`.
-- **`redirect_uri_mismatch` al iniciar sesión** → el valor de `VITE_GOOGLE_REDIRECT_URI` debe estar en `ALLOWED_REDIRECT_URIS`, y el origen del frontend registrado en Google Cloud.
-- **"Connection lost" al empezar una partida** → ya tienes otra partida abierta con tu usuario (en otra pestaña) o el token expiró.
+- Sync only runs while the app is open or when it returns to the foreground; there are no push notifications.
+- Audio does not keep playing when the screen is locked (background mode still needs to be configured).
+- Groups exist only on the phone and are not restored from Drive.
+- Queues are tied to one phone: changing the device ID leaves orphaned queues (they can be cancelled with `DELETE …/restore`).
+- Restore depends on the PC being on and on Drive and Wi-Fi speeds.
+- Ideas: store groups in Drive or the backend, purge queues when changing devices, add push notifications (FCM), add a “Share to app” action from YouTube, and add Dropbox as a second backup destination.
