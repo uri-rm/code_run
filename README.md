@@ -1,5 +1,3 @@
-**English** | [Español](README.es.md)
-
 # CodeRun
 
 **CodeRun** is a real-time competitive coding game. You get Python problems, write the solution in an in-browser editor, and the server runs your code inside a locked-down Docker sandbox to decide whether it passes. Two ways to play:
